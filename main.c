@@ -28,6 +28,9 @@
     #define MKDIR(path) mkdir(path, 0755)
 #endif
 
+#define MAX_ARGS 32
+#define MAX_CMD_LEN 128
+
 
 
 
@@ -44,6 +47,37 @@ typedef enum Errors
     COMMAND_NOT_FOUND,
     ALREADY_EXISTS
 } Errors;
+
+
+int parse_command(char* command, char* argv[])
+{
+    int argc = 0;
+    char* ptr = command;
+
+    while (*ptr && argc < MAX_ARGS)
+    {
+        // Skip whitespace
+        while (isspace(*ptr)) ptr++;
+        if (!*ptr) break;
+
+        if (*ptr == '"')  // Quoted argument
+        {
+            ptr++;  // skip opening quote
+            argv[argc++] = ptr;
+
+            while (*ptr && *ptr != '"') ptr++;
+            if (*ptr) *ptr++ = '\0';  // terminate quoted string
+        }
+        else
+        {
+            argv[argc++] = ptr;
+            while (*ptr && !isspace(*ptr)) ptr++;
+            if (*ptr) *ptr++ = '\0';
+        }
+    }
+
+    return argc;
+}
 
 int _mkdir(char* name)
 {
@@ -177,85 +211,74 @@ int cd(char* directoryName)
 
 int _exec(char* command)
 {
-    command[strcspn(command, "\n")] = 0; 
-    char* ptr;
-    char** splt = malloc(sizeof(char*) * 20);
-    char* token = __strtok_r(command," ",&ptr);
-    int argc = 0;
-    while(token != NULL)
-    {
-        splt[argc++] = token;
-        token = __strtok_r(NULL," ", &ptr);
-    }
+    // Remove trailing newline
+    command[strcspn(command, "\n")] = 0;
 
-    if(strcmp(splt[0], "ls")==0)
+    char* argv[MAX_ARGS];
+    int argc = parse_command(command, argv);
+
+    if (argc == 0) return OK;
+
+    // -----------------------
+    // Command dispatch
+    // -----------------------
+    if (strcmp(argv[0], "ls") == 0)
     {
-        if(argc != 1) return INVALID_ARGUMENTS;
+        if (argc != 1) return INVALID_ARGUMENTS;
         printDirectoryContents();
         return OK;
     }
-    else if(strcmp(splt[0], "cd")==0)
+    else if (strcmp(argv[0], "cd") == 0)
     {
-        if(argc != 2) return INVALID_ARGUMENTS;
-        return cd(splt[1]);
+        if (argc != 2) return INVALID_ARGUMENTS;
+        return cd(argv[1]);
     }
-    else if(strcmp(splt[0], "rm") == 0)
+    else if (strcmp(argv[0], "rm") == 0)
     {
-        if(argc != 2) return INVALID_ARGUMENTS;
+        if (argc != 2) return INVALID_ARGUMENTS;
 
-        char tmp[4096];
-        snprintf(tmp, sizeof(tmp), "%s/%s", currentPath, splt[1]);
+        char tmp[PATH_MAX];
+        snprintf(tmp, sizeof(tmp), "%s/%s", currentPath, argv[1]);
 
         struct stat st;
-        if(stat(tmp,&st) != 0) 
-            return NOT_FOUND;
+        if (stat(tmp, &st) != 0) return NOT_FOUND;
 
-        if(S_ISDIR(st.st_mode))
+        if (S_ISDIR(st.st_mode))
         {
-            if(deleteDirectory(tmp) != 0)
-                return NOT_FOUND;
+            if (deleteDirectory(tmp) != 0) return NOT_FOUND;
         }
         else
         {
-            if(remove(tmp) != 0)
-                return NOT_FOUND;
+            if (remove(tmp) != 0) return NOT_FOUND;
         }
 
         return OK;
     }
-    else if(strcmp(splt[0], "clear")==0)
+    else if (strcmp(argv[0], "mkdir") == 0)
     {
+        if (argc != 2) return INVALID_ARGUMENTS;
+        return _mkdir(argv[1]);
+    }
+    else if (strcmp(argv[0], "touch") == 0)
+    {
+        if (argc != 2) return INVALID_ARGUMENTS;
+        return _touch(argv[1]);
+    }
+    else if (strcmp(argv[0], "clear") == 0)
+    {
+        if (argc != 1) return INVALID_ARGUMENTS;
         return clearScreen();
     }
-    else if(strcmp(splt[0], "touch")==0)
+    else if (strcmp(argv[0], "exit") == 0)
     {
-        if(argc != 2)
-            return INVALID_ARGUMENTS;
-        return _touch(splt[1]);
-    }
-    else if(strcmp(splt[0], "mkdir")==0)
-    {
-        if(argc != 2) return INVALID_ARGUMENTS;
-
-
-
-        
-        return _mkdir(splt[1]);
-    }
-    else if(strcmp(splt[0], "touch") == 0)
-    {
-        if(argc != 2)
-            return INVALID_ARGUMENTS;
-        
-        return _touch(splt[1]);
+        exit(0);
     }
     else
     {
         return COMMAND_NOT_FOUND;
     }
-
-    free(splt);
 }
+
 
 int main()
 {
